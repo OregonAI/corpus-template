@@ -1,14 +1,14 @@
 {
-  "generated_by": "corpus-detect-changes 1.36.4",
+  "generated_by": "corpus-detect-changes 1.38.0",
   "last_run": {
-    "date": "2026-11-01",
+    "date": "2026-12-02",
     "group_filter": null,
     "groups_in_scope": [],
     "mode": "seed",
     "red_reasons": [
       "nothing was in scope, so nothing was checked"
     ],
-    "toolkit_version": "1.36.4",
+    "toolkit_version": "1.38.0",
     "totals": {
       "accepted": 0,
       "archive_unreadable": 0,
