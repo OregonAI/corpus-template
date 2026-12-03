@@ -10,7 +10,16 @@ jobs:
   # files nothing, so nobody is waiting on a weekly result, and the full-validation jobs
   # below are what the release canary relies on being green every week.
   drift:
-    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '0 14 1 * *'
+    # Inert in the template itself, live and unchanged in every corpus made from it. The
+    # template has no sources by design, so here the toolkit's rule "nothing was checked =
+    # red" can only produce a permanent monthly red (corpus-template#49) and, via the drift
+    # PR step, an empty-report PR (#48). That rule stays strict in the toolkit; the guard
+    # sits here instead. It needs no action on instantiation: the repository name stops
+    # matching and the job starts running by itself. The whole job is skipped, so the
+    # reusable workflow's PR/merge steps never start. Nothing `needs:` this job.
+    if: >-
+      github.repository != 'OregonAI/corpus-template' &&
+      (github.event_name == 'workflow_dispatch' || github.event.schedule == '0 14 1 * *')
     permissions:
       contents: write
       # v1.30.0 opens a PR for STATUS.md instead of pushing to
