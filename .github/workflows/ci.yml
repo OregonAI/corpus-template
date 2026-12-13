@@ -63,4 +63,7 @@ jobs:
       # The example ingester must at least import against the pinned toolkit: a template that
       # ships a broken starting point ships it to every corpus instantiated from it.
       - run: python3 -c "import src.ingest_example"
+      # The image's shape (the embeddings index built in a stage, one toolkit pin site).
+      # Stdlib only; reads the Dockerfile and config as text.
+      - run: python3 -m unittest discover -s tests -v
       - run: echo "no corpus-specific generated files yet -- add one --check step here per file you commit"
