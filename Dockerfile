@@ -5,7 +5,8 @@
 #
 # The image holds the semantic index (built in stage 1 below) but no model: queries are
 # encoded by the shared encoder named by CORPUS_SEMANTIC_ENCODER_URL, which must serve the
-# model in _meta/corpus.yml. The serving image has no model2vec, so without it queries cannot be encoded here.
+# model in _meta/corpus.yml. The serving image has no model2vec, so without that URL semantic
+# queries cannot be encoded here.
 #
 # The mirrored corpus is baked in at build time; rebuild the image to pick up new commits.
 #
@@ -37,7 +38,7 @@ WORKDIR /repo
 # preset moves requirements*.txt and workflows, not a Dockerfile, so a literal tag here would
 # be left behind by the next release (tests/test_image.py fails if one appears).
 COPY requirements.txt .
-RUN pip install --no-cache-dir "$(sed -n 's/^corpus-toolkit[^ ]*/corpus-toolkit[semantic-build]/p' requirements.txt)"
+RUN pip install --no-cache-dir "$(sed -n 's/^\(corpus-toolkit\)\[[^]]*\] @/\1[semantic-build] @/p' requirements.txt)"
 # The fetch needs only corpus.yml and the manifest, so it stays cached until one of them
 # changes (otherwise ~131 MB from huggingface.co on every content change). It checks every
 # file against the manifest's sha256 at the commit corpus.yml names.
@@ -68,7 +69,15 @@ ENV CORPUS_EMBEDDINGS_DIR=/embeddings CORPUS_SEMANTIC_DIR=/embeddings
 # console script, so the build imports that module and resolves that entry point, not
 # just the framework (platform-deploy#2 — an image once built green and crash-looped
 # because mcp 2.0.0 broke `server` while `framework` imported fine).
+# The build also fails unless the copied index covers exactly the documents this image holds
+# (corpus-template#55): an index of another content state would answer from the wrong corpus.
 RUN python3 -c "\
+import json; \
+from corpus_toolkit import config as config_mod, index; \
+n = json.load(open('/embeddings/meta.json'))['n_documents']; \
+m = index.build_index(config_mod.load('_meta/corpus.yml'))['n_documents']; \
+assert n == m, f'embeddings index covers {n} documents, the corpus has {m}'" \
+ && python3 -c "\
 from corpus_toolkit import config as config_mod; \
 from corpus_toolkit.mcp.framework import CorpusFramework; \
 CorpusFramework(config_mod.load('_meta/corpus.yml')).ensure_index()" \

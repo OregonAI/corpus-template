@@ -1,7 +1,8 @@
 """The template's image: the embeddings index is built in a build stage (corpus-template#55).
 
-Stdlib only (run with `python3 -m unittest discover -s tests`): the template's CI installs
-nothing but the serving pin, and a corpus made from the template inherits this file.
+Stdlib only for imports (run with `python3 -m unittest discover -s tests`; one test also runs
+the Dockerfile's `sed`): the template's CI installs nothing but the serving pin, and a corpus
+made from the template inherits this file.
 
 These read the Dockerfile and the config as text. Nothing here builds an image; the proof
 that the lines work is a real `docker build`, recorded in the change that introduced them.
@@ -112,6 +113,15 @@ class FinalImageHoldsOnlyTheIndex(unittest.TestCase):
         self.assertNotIn("corpus-fetch-semantic-model", body)
         self.assertNotIn("/model", body)
 
+    def test_the_build_fails_unless_the_index_covers_every_document(self):
+        # corpus-template#55: "the built image contains an index whose document count equals
+        # the corpus's". Checked at build time, in the final stage, against the copied index.
+        body = "\n".join(final_stage())
+        self.assertIn("/embeddings/meta.json", body)
+        self.assertIn("n_documents", body)
+        self.assertIn("build_index", body)
+        self.assertRegex(body, r"n_documents[^;]*(==|!=)[^;]*n_documents|raise SystemExit|assert ")
+
     def test_the_fts_index_step_and_the_serving_command_remain(self):
         body = "\n".join(final_stage())
         self.assertIn("ensure_index()", body)
@@ -142,6 +152,8 @@ class OneToolkitPinSite(unittest.TestCase):
     def test_stage_one_install_is_derived_from_requirements(self):
         step = next(i for i in dockerfile_stages()["embeddings"] if "semantic-build" in i)
         self.assertIn("requirements.txt", step)
+        # Anchored on the ` @`, so a hand-edited line yields an empty requirement and pip fails.
+        self.assertIn(r"\] @", step)
         # Run the derivation itself: swap `pip install --no-cache-dir` for `printf %s` and read
         # what pip would be handed.
         shell = re.sub(r"^RUN\s+pip install --no-cache-dir\s+", "printf %s ", step)
