@@ -45,8 +45,18 @@ content_roots:                       # where document files live (document/hybri
 plugins:
   # citation_module: "src.citation_schemes"    # calls mcp.framework.register_scheme()
   # snapshot_slice_module: "src.slicing:slice" # (doc_id, snapshot_id, raw_text) -> str
-  # semantic_search_module: "src.semantic_search"  # module exposing available() -> bool
-  #                                                # and rank(query, want) -> [doc_id]
+  # Semantic (vector) search, with the index built in the IMAGE BUILD (corpus-template#55, the
+  # Dockerfile's `embeddings` stage; docs/semantic.md in corpus-toolkit, "Building the index in
+  # the image build"). The toolkit's own module serves it; to use your own instead, point
+  # semantic_search_module at a module exposing available() -> bool and rank(query, want) ->
+  # [doc_id]. The model is a static CPU model, fetched at the commit named below and checked
+  # against _meta/semantic-model.manifest.json; queries are encoded by the shared encoder
+  # (CORPUS_SEMANTIC_ENCODER_URL at run time), so the serving image holds the index and no model.
+  # To change the model: change all three keys and regenerate the manifest (see the toolkit doc).
+  semantic_search_module: "corpus_toolkit.semantic.search"
+  semantic_backend: "model2vec"
+  semantic_model: "minishlab/potion-retrieval-32M"
+  semantic_model_revision: "6fc8051fab2a1e0ee76689cf08c853792ac285e7"
   # issuing_body_registry: "_meta/catalog/issuing-bodies.yml"
   # issuing_body_registry_key: "entries"       # the TOP-LEVEL KEY inside that file.
   #                                            # Defaults to "entries"; if your registry

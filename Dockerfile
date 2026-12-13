@@ -1,7 +1,11 @@
 # MCP server for the {{CORPUS_ID}} corpus (HTTP transport).
 #
 #   docker build -t {{CORPUS_ID}}-mcp .
-#   docker run -p 8000:8000 {{CORPUS_ID}}-mcp
+#   docker run -p 8000:8000 -e CORPUS_SEMANTIC_ENCODER_URL=http://<encoder>:8100 {{CORPUS_ID}}-mcp
+#
+# The image holds the semantic index (built in stage 1 below) but no model: queries are
+# encoded by the shared encoder named by CORPUS_SEMANTIC_ENCODER_URL, which must serve the
+# model in _meta/corpus.yml. The serving image has no model2vec, so without it queries cannot be encoded here.
 #
 # The mirrored corpus is baked in at build time; rebuild the image to pick up new commits.
 #
@@ -17,6 +21,34 @@
 # degradation HONEST: an upstream outage must report upstream_status: "unavailable",
 # never render as a zero (see oregon-budget's Dockerfile and tests/test_hybrid.py for
 # the precedent and the reasoning). A document corpus can delete this paragraph.
+
+# STAGE 1 -- THE SEMANTIC INDEX (corpus-template#55, corpus-toolkit#256). The vector index is
+# built HERE, from the content this image holds, so it cannot drift from it and nothing is
+# built by hand, uploaded or mounted. Only /embeddings leaves this stage: the fetched model
+# (~131 MB) and model2vec (the `semantic-build` extra) stay behind, because queries are encoded
+# at run time by the shared encoder (set CORPUS_SEMANTIC_ENCODER_URL when you run the image).
+FROM python:3.12-slim AS embeddings
+RUN apt-get update && apt-get install -y --no-install-recommends git && \
+    rm -rf /var/lib/apt/lists/*
+WORKDIR /repo
+# THE ONE TOOLKIT PIN IS requirements.txt. This step reads its `corpus-toolkit...` line and
+# swaps the extras for [semantic-build], so the build stage installs the very ref the image
+# serves with and a release moves ONE file. Never write a version here: the org Renovate
+# preset moves requirements*.txt and workflows, not a Dockerfile, so a literal tag here would
+# be left behind by the next release (tests/test_image.py fails if one appears).
+COPY requirements.txt .
+RUN pip install --no-cache-dir "$(sed -n 's/^corpus-toolkit[^ ]*/corpus-toolkit[semantic-build]/p' requirements.txt)"
+# The fetch needs only corpus.yml and the manifest, so it stays cached until one of them
+# changes (otherwise ~131 MB from huggingface.co on every content change). It checks every
+# file against the manifest's sha256 at the commit corpus.yml names.
+COPY _meta/corpus.yml _meta/semantic-model.manifest.json _meta/
+RUN corpus-fetch-semantic-model --dest /model
+COPY . .
+# The index goes OUTSIDE the repo tree: one inside it that .gitignore does not list would make
+# `git status` dirty, which rebuilds fts.db on every start and voids the content record.
+RUN corpus-build-semantic-index --config _meta/corpus.yml --model-path /model --out /embeddings
+
+# STAGE 2 -- THE SERVING IMAGE.
 FROM python:3.12-slim
 RUN apt-get update && apt-get install -y --no-install-recommends git && \
     rm -rf /var/lib/apt/lists/*
@@ -27,6 +59,9 @@ WORKDIR /repo
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
+# The index, and ONLY the index, from stage 1 (never /model, never /repo).
+COPY --from=embeddings /embeddings /embeddings
+ENV CORPUS_EMBEDDINGS_DIR=/embeddings CORPUS_SEMANTIC_DIR=/embeddings
 # Pre-build the FTS index so the first request is instant, and fail the BUILD if content
 # is missing rather than shipping an image that starts fine and answers nothing.
 # ...AND smoke-test what the container actually RUNS: the CMD runs `server` via the
